@@ -4,8 +4,6 @@ export const CALL_STATUSES = [
   'on_scheduling',
   'scheduled',
   'confirmed',
-  /** The Founder prepared the research data; the Expert may start. Hidden from Associates and Managers. */
-  'research_ready',
   'on_rescheduling',
   'ongoing',
   'finished',
@@ -27,7 +25,6 @@ export const STATUS_STAGE: Record<CallStatus, Stage> = {
   on_scheduling: 'scheduling',
   scheduled: 'scheduling',
   confirmed: 'scheduling',
-  research_ready: 'scheduling',
   on_rescheduling: 'scheduling',
   ongoing: 'execution',
   finished: 'execution',
@@ -41,7 +38,6 @@ export const STATUS_LABELS: Record<CallStatus, string> = {
   on_scheduling: 'On scheduling',
   scheduled: 'Scheduled',
   confirmed: 'Confirmed',
-  research_ready: 'Research data ready',
   on_rescheduling: 'On rescheduling',
   ongoing: 'Ongoing',
   finished: 'Finished',
@@ -56,7 +52,6 @@ export const SHORT_STATUS_LABELS: Record<CallStatus, string> = {
   on_scheduling: 'Scheduling',
   scheduled: 'Scheduled',
   confirmed: 'Confirmed',
-  research_ready: 'Research ready',
   on_rescheduling: 'Rescheduling',
   ongoing: 'Ongoing',
   finished: 'Done',
@@ -74,7 +69,7 @@ export const STAGE_LABELS: Record<Stage, string> = {
 };
 
 export const STAGE_STATUSES: Record<Stage, CallStatus[]> = {
-  scheduling: ['on_scheduling', 'scheduled', 'confirmed', 'research_ready', 'on_rescheduling'],
+  scheduling: ['on_scheduling', 'scheduled', 'confirmed', 'on_rescheduling'],
   execution: ['ongoing', 'finished'],
   invoicing: ['invoice_submit', 'invoice_approve', 'process_to_bank'],
   cancelled: ['cancelled'],
@@ -84,7 +79,6 @@ export const STAGE_STATUSES: Record<Stage, CallStatus[]> = {
 export const BLOCKING_STATUSES: readonly CallStatus[] = [
   'scheduled',
   'confirmed',
-  'research_ready',
   'on_rescheduling',
   'ongoing',
   'finished',
@@ -105,11 +99,10 @@ export const EXPERT_REQUIRED_STATUSES = BLOCKING_STATUSES;
  * Managers carry the scheduling steps for the Associates they oversee, as well as their own.
  */
 export const WAITING_STATUSES: Record<Role, readonly CallStatus[]> = {
-  // A confirmed call waits for the Founder's research data before the Expert can start.
-  founder: ['confirmed', 'finished', 'invoice_submit', 'invoice_approve'],
+  founder: ['finished', 'invoice_submit', 'invoice_approve'],
   manager: ['on_scheduling', 'on_rescheduling'],
   associate: ['on_scheduling', 'on_rescheduling'],
-  expert: ['scheduled', 'research_ready', 'ongoing'],
+  expert: ['scheduled', 'confirmed', 'ongoing'],
 };
 
 export const CALL_DURATIONS = [15, 30, 45, 60] as const;
@@ -121,13 +114,13 @@ export const TERMINAL_STATUSES: readonly CallStatus[] = ['process_to_bank', 'can
  * A call can still be called off while it has not started (§4.5). Cancelling is
  * final: the Expert's time is freed and the call earns nothing.
  */
-export const CANCELLABLE_STATUSES: readonly CallStatus[] = ['on_scheduling', 'scheduled', 'confirmed', 'research_ready', 'on_rescheduling'];
+export const CANCELLABLE_STATUSES: readonly CallStatus[] = ['on_scheduling', 'scheduled', 'confirmed', 'on_rescheduling'];
 
 /**
  * The two halves of the Calls page (§9.1): calls still on their way (being
  * scheduled or running), and calls that took place, where the money is.
  */
-export const ACTIVE_STATUSES: readonly CallStatus[] = ['on_scheduling', 'scheduled', 'confirmed', 'research_ready', 'on_rescheduling', 'ongoing'];
+export const ACTIVE_STATUSES: readonly CallStatus[] = ['on_scheduling', 'scheduled', 'confirmed', 'on_rescheduling', 'ongoing'];
 export const FINANCE_STATUSES: readonly CallStatus[] = ['finished', 'invoice_submit', 'invoice_approve', 'process_to_bank'];
 
 /** The invoicing stage. Experts never see it: to them these calls are simply finished. */
@@ -135,13 +128,12 @@ export const INVOICING_STATUSES: readonly CallStatus[] = STAGE_STATUSES.invoicin
 
 /**
  * Steps some roles never see, and what those roles see instead: Experts see
- * invoiced calls as finished; Associates and Managers see a call whose research
- * data is ready as simply confirmed.
+ * invoiced calls as finished.
  */
 const SHOWN_AS: Record<Role, Partial<Record<CallStatus, CallStatus>>> = {
   founder: {},
-  manager: { research_ready: 'confirmed' },
-  associate: { research_ready: 'confirmed' },
+  manager: {},
+  associate: {},
   expert: { invoice_submit: 'finished', invoice_approve: 'finished', process_to_bank: 'finished' },
 };
 
@@ -158,10 +150,8 @@ export function statusForRole(role: Role, status: CallStatus): CallStatus {
 /**
  * When a call entered the status a role is shown for it: the first of the
  * latest run of history rows that read as that status to them. A step the role
- * never sees does not move the date — an Associate's "confirmed" call stays
- * confirmed since it was confirmed when the research data becomes ready, and
- * an Expert's "finished" call stays finished since it finished while it is
- * invoiced. `history` is oldest first; null when it is empty.
+ * never sees does not move the date — an Expert's "finished" call stays
+ * finished since it finished while it is invoiced. `history` is oldest first; null when it is empty.
  */
 export function statusSince(role: Role, history: ReadonlyArray<{ toStatus: CallStatus; createdAt: string }>): string | null {
   if (!history.length) return null;

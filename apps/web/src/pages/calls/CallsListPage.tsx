@@ -64,10 +64,10 @@ import { PaymentRecords } from './PaymentRecords';
 
 /** The first tab: calls still on their way, and the ones called off. Once a call has taken place it moves to Finance. */
 const TAB_STATUSES: readonly CallStatus[] = [...ACTIVE_STATUSES, 'cancelled'];
-/** The statuses of a stage the viewer sees on this tab (Associates and Managers never see the research step). */
+/** The statuses of a stage the viewer sees on this tab. */
 const tabStatuses = (role: Role, stage: Stage) => stageStatusesForRole(role, stage).filter((s) => TAB_STATUSES.includes(s));
 /** Booked calls the Expert prepares for with the research data. */
-const PREPARING: readonly CallStatus[] = ['scheduled', 'confirmed', 'research_ready', 'on_rescheduling'];
+const PREPARING: readonly CallStatus[] = ['scheduled', 'confirmed', 'on_rescheduling'];
 
 type CallsTab = 'calls' | 'finance' | 'records';
 

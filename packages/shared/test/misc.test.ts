@@ -70,7 +70,7 @@ describe('call status constants', () => {
     expect([...TERMINAL_STATUSES].sort()).toEqual(['cancelled', 'process_to_bank']);
     expect(STATUS_STAGE.cancelled).toBe('cancelled');
     expect(TRACK_STAGES).toEqual(['scheduling', 'execution', 'invoicing']);
-    expect([...CANCELLABLE_STATUSES].sort()).toEqual(['confirmed', 'on_rescheduling', 'on_scheduling', 'research_ready', 'scheduled']);
+    expect([...CANCELLABLE_STATUSES].sort()).toEqual(['confirmed', 'on_rescheduling', 'on_scheduling', 'scheduled']);
   });
 
   it('stage mapping agrees with STAGE_STATUSES', () => {
@@ -292,22 +292,19 @@ describe('canGiveTask', () => {
 describe('statusSince', () => {
   const at = (day: number) => `2027-02-${String(day).padStart(2, '0')}T09:00:00.000Z`;
   const path = (...steps: CallStatus[]) => steps.map((toStatus, i) => ({ toStatus, createdAt: at(i + 1) }));
-  const done = path('on_scheduling', 'scheduled', 'confirmed', 'research_ready', 'ongoing', 'finished', 'invoice_submit', 'invoice_approve');
+  const done = path('on_scheduling', 'scheduled', 'confirmed', 'ongoing', 'finished', 'invoice_submit', 'invoice_approve');
 
   it('is when the call entered its status', () => {
-    expect(statusSince('founder', done)).toBe(at(8));
+    expect(statusSince('founder', done)).toBe(at(7));
     expect(statusSince('founder', path('on_scheduling'))).toBe(at(1));
     expect(statusSince('founder', [])).toBeNull();
   });
   it('an Expert’s call stays finished since it finished while it is invoiced', () => {
-    expect(statusSince('expert', done)).toBe(at(6));
+    expect(statusSince('expert', done)).toBe(at(5));
   });
-  it('an Associate’s or Manager’s call stays confirmed since it was confirmed when the research data is ready', () => {
-    const ready = path('on_scheduling', 'scheduled', 'confirmed', 'research_ready');
-    expect(statusSince('associate', ready)).toBe(at(3));
-    expect(statusSince('manager', ready)).toBe(at(3));
-    expect(statusSince('founder', ready)).toBe(at(4));
-    expect(statusSince('expert', ready)).toBe(at(4));
+  it('a confirmed call reads the same to everyone: confirmed since it was confirmed', () => {
+    const confirmed = path('on_scheduling', 'scheduled', 'confirmed');
+    for (const role of ['founder', 'manager', 'associate', 'expert'] as const) expect(statusSince(role, confirmed)).toBe(at(3));
   });
   it('a status come back to counts from its latest return', () => {
     expect(statusSince('founder', path('on_scheduling', 'scheduled', 'on_rescheduling', 'scheduled'))).toBe(at(4));
@@ -332,20 +329,16 @@ describe('experts do not see invoicing', () => {
   });
 });
 
-describe('Associates and Managers do not see the research step', () => {
-  it('a call with its research data ready reads as confirmed to them only', () => {
-    expect(statusForRole('associate', 'research_ready')).toBe('confirmed');
-    expect(statusForRole('manager', 'research_ready')).toBe('confirmed');
-    expect(statusForRole('expert', 'research_ready')).toBe('research_ready');
-    expect(statusForRole('founder', 'research_ready')).toBe('research_ready');
-    expect(hiddenStatusesFor('manager')).toEqual(['research_ready']);
-  });
-  it('filters and stages', () => {
-    expect(statusFilterForRole('associate', ['confirmed']).sort()).toEqual(['confirmed', 'research_ready']);
-    expect(statusFilterForRole('manager', ['research_ready'])).toEqual([]);
-    expect(statusFilterForRole('expert', ['research_ready'])).toEqual(['research_ready']);
-    expect(stageStatusesForRole('associate', 'scheduling')).not.toContain('research_ready');
-    expect(stageStatusesForRole('expert', 'scheduling')).toContain('research_ready');
+describe('the scheduling steps read the same to everyone', () => {
+  it('only Experts have steps they never see (invoicing)', () => {
+    expect(hiddenStatusesFor('founder')).toEqual([]);
+    expect(hiddenStatusesFor('manager')).toEqual([]);
+    expect(hiddenStatusesFor('associate')).toEqual([]);
+    for (const role of ['founder', 'manager', 'associate', 'expert'] as const) {
+      expect(statusForRole(role, 'confirmed')).toBe('confirmed');
+      expect(stageStatusesForRole(role, 'scheduling')).toEqual(['on_scheduling', 'scheduled', 'confirmed', 'on_rescheduling']);
+    }
+    expect(statusFilterForRole('associate', ['confirmed'])).toEqual(['confirmed']);
   });
 });
 

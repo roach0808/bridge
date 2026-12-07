@@ -304,6 +304,19 @@ describe('GET /dashboard', () => {
     expect(body.tasks.profilesNeedingBank).toHaveLength(0);
   });
 
+  it('lists booked calls coming up without research data, confirmed ones included', async () => {
+    const confirmed = await makeCall(fx, { associate: fx.a1, expert: fx.e1, status: 'confirmed', scheduledAt: '2030-03-01T10:00:00Z' });
+    const scheduled = await makeCall(fx, { associate: fx.a1, expert: fx.e2, status: 'scheduled', scheduledAt: '2030-03-02T10:00:00Z' });
+    // Already prepared, not booked yet, or already past: nothing to do.
+    const linked = await makeCall(fx, { associate: fx.a1, expert: fx.e3, status: 'confirmed', scheduledAt: '2030-03-03T10:00:00Z' });
+    await prisma.call.update({ where: { id: linked.id }, data: { researchLink: 'https://chatgpt.com/share/prep' } });
+    await makeCall(fx, { associate: fx.a1, status: 'on_scheduling', scheduledAt: '2030-03-04T10:00:00Z' });
+    await makeCall(fx, { associate: fx.a1, status: 'confirmed', scheduledAt: '2026-01-05T10:00:00Z' });
+
+    const body = (await (await as(fx.founder)).get('/dashboard')).body;
+    expect(body.tasks.callsNeedingResearch.map((c: { id: string }) => c.id)).toEqual([confirmed.id, scheduled.id]);
+  });
+
   it('managers also get their team', async () => {
     const body = (await (await as(fx.m1)).get('/dashboard')).body;
     expect(body.team.map((t: { associate: { id: string } }) => t.associate.id).sort()).toEqual([fx.a1.id, fx.a2.id].sort());

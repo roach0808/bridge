@@ -50,8 +50,7 @@ export type CallRow = Prisma.CallGetPayload<{ include: typeof callInclude }>;
 const num = (d: { toString(): string } | null): number | null => (d === null ? null : Number(d));
 
 /**
- * A call as one viewer may see it. Experts see invoiced calls as finished and
- * Associates and Managers a call whose research data is ready as confirmed.
+ * A call as one viewer may see it. Experts see invoiced calls as finished.
  * Neither Experts nor Associates see what a call brings in, or its rate; the
  * research data and Ninja links go to the Founder and the Expert only.
  */

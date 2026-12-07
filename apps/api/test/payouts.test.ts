@@ -37,7 +37,7 @@ const nextSlot = () => new Date(Date.UTC(2027, 1, 1 + day++, 9)).toISOString();
 
 /** A call ready to run, finished by the Expert after `minutes`. */
 async function finishedCall(associate = fx.a1, minutes = 30, expert = fx.e1) {
-  const call = await makeCall(fx, { associate, expert, status: 'research_ready', scheduledAt: nextSlot() });
+  const call = await makeCall(fx, { associate, expert, status: 'confirmed', scheduledAt: nextSlot() });
   const client = expert.id === fx.e1.id ? c.e1 : c.e2;
   const res = await move(client, call.id, 'finished', { actualDurationMinutes: minutes });
   expect(res.status, res.text).toBe(200);
@@ -308,7 +308,7 @@ describe('marking people paid', () => {
   });
 
   it('a call that has not finished has no duration to correct', async () => {
-    const call = await makeCall(fx, { associate: fx.a1, expert: fx.e1, status: 'research_ready', scheduledAt: nextSlot() });
+    const call = await makeCall(fx, { associate: fx.a1, expert: fx.e1, status: 'confirmed', scheduledAt: nextSlot() });
     expect((await view(c.m1, call.id)).permissions.editActualDuration).toBe(false);
     expectError(await c.founder.patch(`/calls/${call.id}`, { actualDurationMinutes: 30 }), 403);
   });
@@ -421,40 +421,34 @@ describe('the Payment records', () => {
   });
 });
 
-describe('the research step is the Founder’s, hidden from Associates and Managers', () => {
-  it('needs the research data link, and reads as confirmed to the Associate and the Manager', async () => {
+describe('a confirmed call is the Expert’s to start; the research data gates nothing', () => {
+  it('reads as confirmed to everyone, and the Expert starts it with or without research data', async () => {
     const call = await makeCall(fx, { associate: fx.a1, expert: fx.e1, status: 'confirmed', scheduledAt: nextSlot() });
-    expectError(await move(c.founder, call.id, 'research_ready'), 400, 'validation_error');
-    expectError(await move(c.a1, call.id, 'research_ready'), 403);
-    const ready = await move(c.founder, call.id, 'research_ready', { researchLink: 'https://chatgpt.com/share/prep' });
-    expect(ready.status, ready.text).toBe(200);
-    expect(ready.body).toMatchObject({ status: 'research_ready', researchLink: 'https://chatgpt.com/share/prep' });
+    for (const who of ['founder', 'm1', 'a1', 'e1'] as const) expect((await view(c[who], call.id)).status, who).toBe('confirmed');
+    expect((await view(c.e1, call.id)).allowedTransitions.sort()).toEqual(['finished', 'on_rescheduling', 'ongoing']);
+    expect((await view(c.a1, call.id)).allowedTransitions.sort()).toEqual(['cancelled', 'on_rescheduling']);
 
-    // The Expert is told and sees the step; the Associate and the Manager see nothing changed.
-    expect((await view(c.e1, call.id)).status).toBe('research_ready');
-    expect(await prisma.notification.count({ where: { userId: fx.e1.id, type: 'call.status_changed' } })).toBe(1);
-    for (const who of ['a1', 'm1'] as const) {
-      const seen = (await c[who].get(`/calls/${call.id}`)).body;
-      expect(seen.status, who).toBe('confirmed');
-      expect(JSON.stringify(seen), who).not.toContain('research_ready');
-      expect(seen.allowedTransitions.sort()).toEqual(['cancelled', 'on_rescheduling']);
-      expect(await prisma.notification.count({ where: { userId: fx[who].id, type: 'call.status_changed' } }), who).toBe(0);
+    // Adding the research data is the Founder's, and moves the call nowhere.
+    const steps = () => prisma.callStatusHistory.count({ where: { callId: call.id } });
+    const before = await steps();
+    const linked = await c.founder.patch(`/calls/${call.id}`, { researchLink: 'https://chatgpt.com/share/prep' });
+    expect(linked.status, linked.text).toBe(200);
+    expect(linked.body).toMatchObject({ status: 'confirmed', researchLink: 'https://chatgpt.com/share/prep' });
+    expect(await steps()).toBe(before);
+
+    // When the Expert starts, everyone hears "Confirmed → Ongoing".
+    const started = await move(c.e1, call.id, 'ongoing', { ninjaLink: 'https://vdo.ninja/?room=r' });
+    expect(started.status, started.text).toBe(200);
+    for (const who of ['a1', 'm1', 'founder'] as const) {
+      const note = await prisma.notification.findFirstOrThrow({ where: { userId: fx[who].id, type: 'call.status_changed' } });
+      expect(note.payload, who).toMatchObject({ from: 'confirmed', to: 'ongoing' });
     }
-    // Their filters and lists agree.
-    expect((await c.a1.get('/calls', { status: 'confirmed' })).body.total).toBe(1);
-    expect((await c.a1.get('/calls', { status: 'research_ready' })).body.total).toBe(0);
-
-    // When the Expert starts, the Associate hears "Confirmed → Ongoing".
-    await move(c.e1, call.id, 'ongoing', { ninjaLink: 'https://vdo.ninja/?room=r' });
-    const note = await prisma.notification.findFirstOrThrow({ where: { userId: fx.a1.id, type: 'call.status_changed' } });
-    expect(note.payload).toMatchObject({ from: 'confirmed', to: 'ongoing' });
     const history = (await c.a1.get(`/calls/${call.id}/history`)).body as Array<{ fromStatus: string | null; toStatus: string }>;
     expect(history.at(-1)).toMatchObject({ fromStatus: 'confirmed', toStatus: 'ongoing' });
-    expect(JSON.stringify(history)).not.toContain('research_ready');
   });
 
-  it('moving a ready call sends it back for the Expert to confirm again', async () => {
-    const call = await makeCall(fx, { associate: fx.a1, expert: fx.e1, status: 'research_ready', scheduledAt: '2027-05-01T09:00:00Z' });
+  it('moving a confirmed call sends it back for the Expert to confirm again', async () => {
+    const call = await makeCall(fx, { associate: fx.a1, expert: fx.e1, status: 'confirmed', scheduledAt: '2027-05-01T09:00:00Z' });
     const res = await c.a1.patch(`/calls/${call.id}`, { scheduledAt: '2027-05-01T11:00:00Z' });
     expect(res.status, res.text).toBe(200);
     expect(res.body.status).toBe('scheduled');

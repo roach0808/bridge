@@ -634,7 +634,7 @@ export interface DashboardSummary {
   /** Founder only. */
   tasks?: {
     invoicesToSubmit: CallDTO[];
-    /** Booked calls coming up that still need their research data (confirmed ones wait for "Research data ready"). */
+    /** Booked calls coming up that have no research data link yet. */
     callsNeedingResearch: CallDTO[];
     profilesNeedingBank: ProfileNeedingBank[];
     profilesNeedingRate: ProfileNeedingRate[];

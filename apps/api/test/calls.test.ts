@@ -766,14 +766,10 @@ describe('when a call entered its status', () => {
   }
   const day = (d: number) => new Date(Date.UTC(2027, 1, d, 9)).toISOString();
 
-  it('is when it entered the status each viewer is shown; steps they never see do not move it', async () => {
-    const call = await callThrough(['on_scheduling', 'scheduled', 'confirmed', 'research_ready']);
+  it('is when it entered its status; a confirmed call reads the same to everyone', async () => {
+    const call = await callThrough(['on_scheduling', 'scheduled', 'confirmed']);
     const since = async (who: FixtureUser) => (await (await as(who)).get(`/calls/${call.id}`)).body.statusSince as string;
-    expect(await since(fx.founder)).toBe(day(4));
-    expect(await since(fx.e1)).toBe(day(4));
-    // Associates and Managers see "confirmed": since it was confirmed, so the research step stays hidden.
-    expect(await since(fx.a1)).toBe(day(3));
-    expect(await since(fx.m1)).toBe(day(3));
+    for (const who of [fx.founder, fx.e1, fx.a1, fx.m1]) expect(await since(who)).toBe(day(3));
   });
 
   it('an Expert’s invoiced call is finished since it finished; the lists say the same', async () => {
