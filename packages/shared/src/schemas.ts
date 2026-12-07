@@ -323,8 +323,6 @@ export const transitionSchema = z
     to: z.enum(CALL_STATUSES),
     comment: optionalText(2000).optional(),
     ninjaLink: webUrl('Enter a link starting with https://').optional(),
-    /** Moving to `research_ready`: the research data link, unless the call already has one. */
-    researchLink: webUrl('Enter a link starting with https://').optional(),
     /** Moving to `scheduled`: how to join the meeting, unless the call already says. */
     meetingDetails: optionalText(2000).optional(),
     actualDurationMinutes: actualDurationMinutes.optional(),

@@ -2,7 +2,7 @@
 
 The product is branded **Silver Horizon**: the SH monogram with its horizon arc, midnight navy, silver and teal, Montserrat with Inter (`apps/web/src/components/brand.tsx`; the favicon, app and notification icons in `apps/web/public`, the logo files and banner in `apps/web/public/brand`, all rendered from the same drawing); earlier versions of this document call it the God System, and the code keeps the `god` names.
 
-Version 1.22 · 2026-11-09 · Status: Phase 1 implemented, deployed
+Version 1.23 · 2026-12-07 · Status: Phase 1 implemented, deployed
 
 This document is the single source of truth for the God System. It covers the
 web version (Phase 1) and the mobile version (Phase 2) and is meant to be
@@ -117,8 +117,8 @@ grouped under Managers; they are assigned per Call.
 | See a Profile's platform rates | ✓ | ✓ | | |
 | Activate or deactivate a bank | ✓ | | | |
 | Set a special rate for one Call | ✓ | ✓ (own team's) | | |
-| Set the Call's research data link, mark the research data ready | ✓ | | | |
-| Read the Call's research data link and Ninja link; see the "research data ready" step | ✓ | | | ✓ (assigned) |
+| Set the Call's research data link (optional; it gates nothing) | ✓ | | | |
+| Read the Call's research data link and Ninja link | ✓ | | | ✓ (assigned) |
 | Add or change a Call's meeting details | ✓ | ✓ (own team's) | their team's, until it took place | |
 | Read a Call's meeting details | ✓ | ✓ | ✓ | ✓ |
 | Read the Call's Ninja (meeting) link | ✓ | | | ✓ (assigned; the Expert adds it when starting) |
@@ -217,11 +217,10 @@ as `permissions` on every Call:
 
 **[Implementation] Hidden steps.** Some roles never see some statuses
 (`statusForRole`, `hiddenStatusesFor` in `packages/shared/src/callStatus.ts`):
-Associates and Managers see a call in `research_ready` as `confirmed`, without
-the research step in its history, its status bar, their filters or their
-notifications (a step nobody in a group can see tells that group nothing, and
-the Expert starting the call reads to them as `confirmed → ongoing`).
-Associates also never see a call's income or rate (`expectedPrice`,
+today only Experts, who never see the invoicing steps (below). A step nobody
+in a group can see tells that group nothing. Every scheduling step reads the
+same to everyone.
+Associates never see a call's income or rate (`expectedPrice`,
 `realIncome`, `platformRate`, `rateOverride` are null for them, Profile rates
 too, and `/stats/finance` is 403); they see their Manager's share of their calls
 and their own part (§3.1).
@@ -359,7 +358,7 @@ entered by the team every day. A missing row means nobody updated that day:
 | project_details | text | Required, never blank. The project brief from the platform |
 | platform_associate_name | text | Required, never blank. The platform's own staff contact, not our associate |
 | ninja_link | text, nullable | Meeting link the Expert must add when starting the call. Sent only to the Founder and the Expert |
-| gpt_link | text, nullable | The research data link (`researchLink` in the API), set by the Founder. Sent only to the Founder and the Expert. Required to mark the research data ready |
+| gpt_link | text, nullable | The research data link (`researchLink` in the API), set by the Founder. Sent only to the Founder and the Expert. Optional: it gates no step (§4.2) |
 | meeting_details | text, nullable | How to join the platform's meeting (link, passcode, dial-in), ≤ 2000 characters. Added by whoever runs the call, their Manager or the Founder; read by everyone on the call |
 | banked_at | timestamptz, nullable | When the call was processed to bank: its real income counts in the period it arrived in on the Payment records tab |
 | rate_override | numeric(12,2), nullable | A special rate (USD per hour) for this Call only; falls back to the Profile's platform rate. Never sent to Experts |
@@ -870,7 +869,6 @@ User         1 ── * WebPushSubscription
 | on_scheduling | Scheduling | Associate |
 | scheduled | Scheduling | Associate |
 | confirmed | Scheduling | Expert |
-| research_ready | Scheduling | Founder |
 | on_rescheduling | Scheduling | Associate or Expert |
 | ongoing | Execution | Expert |
 | finished | Execution | Expert |
@@ -886,9 +884,7 @@ Associate, without overrides.
 A new Call starts in `on_scheduling`: tentative, the Expert is optional and the
 Expert's time is not blocked. `on_rescheduling` is a booked call sent back: the
 Expert is required and the old slot stays blocked until it is scheduled again.
-`research_ready` means the Founder prepared the research data the Expert reads
-before the call; only the Founder and the Expert see it (Associates and
-Managers see `confirmed`, §2.3). `cancelled` is a call called off before it ran — by its team's Associates, its
+`cancelled` is a call called off before it ran — by its team's Associates, its
 Manager or the Founder, never the Expert: it is terminal, it frees the Expert's
 slot, it stays on the calendar where it was booked, marked Cancelled (an empty box
 with a dotted outline, its name struck through, for those who could see the call; never anyone's busy time), and
@@ -905,12 +901,8 @@ scheduled ──(Expert)──► confirmed
 scheduled ──(Associate or Expert)──► on_rescheduling
 confirmed ──(Associate or Expert)──► on_rescheduling
 on_rescheduling ──(Associate)──► scheduled
-confirmed ──(Founder)──► research_ready
-research_ready ──(Associate or Expert)──► on_rescheduling
-research_ready ──(Expert)──► ongoing
-research_ready ──(Expert)──► finished
-confirmed ──(Founder, override for the Expert)──► ongoing
-confirmed ──(Founder, override for the Expert)──► finished
+confirmed ──(Expert)──► ongoing
+confirmed ──(Expert)──► finished
 ongoing ──(Expert)──► finished
 finished ──(Founder)──► invoice_submit
 invoice_submit ──(Founder)──► invoice_approve
@@ -918,7 +910,6 @@ invoice_approve ──(Founder)──► process_to_bank
 on_scheduling ──(Associate, Manager, Founder)──► cancelled
 scheduled ──(Associate, Manager, Founder)──► cancelled
 confirmed ──(Associate, Manager, Founder)──► cancelled
-research_ready ──(Associate, Manager, Founder)──► cancelled
 on_rescheduling ──(Associate, Manager, Founder)──► cancelled
 ```
 
@@ -927,17 +918,20 @@ Rules:
 - Ownership passes with the stage: once `scheduled`, the Associate can no
   longer move the Call forward, only back to `on_rescheduling`.
 - The Expert confirms a scheduled time (`confirmed`: they are available and
-  will take the call); then the Founder marks the research data ready
-  (`research_ready`, which needs the research data link: 400 without one, and
-  the step can carry it as `researchLink`). Only then can the Expert start or
-  finish the call; the Founder alone may skip the research step (an override).
+  will take the call). Only then can the Expert start or finish the call, and
+  nothing comes in between (the Founder may do it for them, an override). The
+  research data link is optional and gates nothing: the Founder adds it on the
+  call (PATCH `researchLink`) whenever it is ready, and the Expert reads it.
+  Until 1.23 a separate step, `research_ready`, stood between `confirmed` and
+  the call; it is gone, and the migration that removed it rewrote calls in it
+  to `confirmed` and dropped it from their history and notifications.
 - Either the Associate or the Expert can send a scheduled or confirmed call
   back to `on_rescheduling`; neither counts as an override. An Expert must give
   a reason (400 without a comment), and the web app first reminds them to
   update their calendar so the Associate can find their new availability.
-- Changing the time or duration of a `confirmed` or `research_ready` call moves
-  it back to `scheduled` (with a history row and notifications): the Expert
-  confirms again, then the Founder marks the research data ready again.
+- Changing the time or duration of a `confirmed` call moves it back to
+  `scheduled` (with a history row and notifications): the Expert confirms
+  again.
 - Moving to `ongoing` requires a `ninjaLink` (a URL). Moving to `finished`
   requires `actualDurationMinutes` (1–600), and nothing else: the Expert only
   says how long the call took. Missing or invalid values are 400 with field
@@ -950,7 +944,7 @@ Rules:
 - Once `ongoing` or `finished`, the Associate has no transitions. Only the
   Founder may act after `finished`.
 - A call can be called off while it has not started (`CANCELLABLE_STATUSES`:
-  `on_scheduling`, `scheduled`, `confirmed`, `research_ready`, `on_rescheduling`) by whoever runs
+  `on_scheduling`, `scheduled`, `confirmed`, `on_rescheduling`) by whoever runs
   it or their team (§2.4: its Associates and Manager), or the Founder. The Expert never cancels — they ask for
   rescheduling instead — and a call that has run cannot be cancelled. An
   optional comment says why, and reaches everyone with the notification.
@@ -968,12 +962,8 @@ export const TRANSITIONS: Transition[] = [
   { from: 'scheduled',       to: 'on_rescheduling', roles: ['associate', 'manager', 'expert', 'founder'] },
   { from: 'confirmed',       to: 'on_rescheduling', roles: ['associate', 'manager', 'expert', 'founder'] },
   { from: 'on_rescheduling', to: 'scheduled',       roles: ['associate', 'manager', 'founder'] },
-  { from: 'confirmed',       to: 'research_ready',  roles: ['founder'] },
-  { from: 'research_ready',  to: 'on_rescheduling', roles: ['associate', 'manager', 'expert', 'founder'] },
-  { from: 'research_ready',  to: 'ongoing',         roles: ['expert', 'founder'] },
-  { from: 'research_ready',  to: 'finished',        roles: ['expert', 'founder'] },
-  { from: 'confirmed',       to: 'ongoing',         roles: ['founder'] },
-  { from: 'confirmed',       to: 'finished',        roles: ['founder'] },
+  { from: 'confirmed',       to: 'ongoing',         roles: ['expert', 'founder'] },
+  { from: 'confirmed',       to: 'finished',        roles: ['expert', 'founder'] },
   { from: 'ongoing',         to: 'finished',        roles: ['expert', 'founder'] },
   { from: 'finished',        to: 'invoice_submit',  roles: ['founder'] },
   { from: 'invoice_submit',  to: 'invoice_approve', roles: ['founder'] },
@@ -981,7 +971,6 @@ export const TRANSITIONS: Transition[] = [
   { from: 'on_scheduling',   to: 'cancelled',       roles: ['associate', 'manager', 'founder'] },
   { from: 'scheduled',       to: 'cancelled',       roles: ['associate', 'manager', 'founder'] },
   { from: 'confirmed',       to: 'cancelled',       roles: ['associate', 'manager', 'founder'] },
-  { from: 'research_ready',  to: 'cancelled',       roles: ['associate', 'manager', 'founder'] },
   { from: 'on_rescheduling', to: 'cancelled',       roles: ['associate', 'manager', 'founder'] },
 ];
 
@@ -1017,7 +1006,7 @@ locked `FOR UPDATE`):
 1. Updates `calls.status`.
 2. Inserts a `call_status_history` row.
 3. Stores the step's extra fields: `meetingDetails` for `scheduled`;
-   `researchLink` for `research_ready`; `ninjaLink` for `ongoing`;
+   `ninjaLink` for `ongoing`;
    `actualDurationMinutes` (and the Expert's current rate as `expert_rate`) for
    `finished`; `realIncome`, the shares and the payee Manager for
    `process_to_bank`.
@@ -1275,7 +1264,7 @@ A call can only be created with an approved profile (409
 | GET | /calls/waiting | all | { count } of calls held up at the caller's own step (§9.3 sidebar badge): scheduling steps for Associates and Managers, confirm/start/finish for Experts, invoicing for the Founder |
 | GET | /calls/:id | participants | Includes platform, profile, associate, manager, expert and the history (`messages` is always empty while messaging is off) |
 | PATCH | /calls/:id | per §2.3 | associate_id, expert_id, platform_id, scheduled_at, duration_minutes, project_details, platform_associate_name, notes, real_income (Founder, once paid), research_link (Founder only), meeting_details (`editMeeting`), rate_override, expert_rate (Founder, once the call took place), actual_duration_minutes (`editActualDuration`: the Founder or a Manager over the call, once it finished; 409 once the Expert is paid for it). scheduled_at and duration_minutes can change but not be cleared. 409 `expert_busy` if a booked call would overlap another |
-| POST | /calls/:id/transition | per §4 | { to, comment?, researchLink? (for `research_ready`), ninjaLink?, actualDurationMinutes?, realIncome? } → 200 with updated Call; 400 when a required field for the step is missing (§4.2); 409 (invalid edge, or `expert_busy` when moving to a blocking status would double-book the Expert) |
+| POST | /calls/:id/transition | per §4 | { to, comment?, ninjaLink?, actualDurationMinutes?, realIncome? } → 200 with updated Call; 400 when a required field for the step is missing (§4.2); 409 (invalid edge, or `expert_busy` when moving to a blocking status would double-book the Expert) |
 | GET | /calls/:id/history | participants | Status history (Experts: without invoicing steps) |
 | GET | /calls/:id/messages | participants | **Switched off** (404). Cursor paginated when on |
 | POST | /calls/:id/messages | participants | **Switched off** (404). { body } when on |
@@ -1370,8 +1359,7 @@ or ETA of such a call notifies nobody.
 
 `statusSince` is when the call entered the status the viewer is shown (`statusSince` in
 `packages/shared/src/callStatus.ts`, from its status history): steps a role never sees do not
-move it, so an Associate's or Manager's call is "confirmed since" its confirmation while the
-research data is readied, and an Expert's is "finished since" it finished while it is invoiced.
+move it, so an Expert's call is "finished since" it finished while it is invoiced.
 
 `allowedTransitions` and `permissions` are computed server-side for the
 requesting user so clients never guess. `payouts` is too (§3.1): `expert`
@@ -1381,8 +1369,7 @@ amount, paidAt } once paid to bank, each only for the viewers who may see it,
 and `canMark` lists the lines the viewer may mark. `bankReady` (Founder only)
 says whether the Profile has an open bank account, and `bank` names the bank the invoice was submitted to ({ id, nickname, bankName, bankType, accountLast4, isActive }; null for Experts). For Experts, `status` never shows an
 invoicing status and every money field is null (§2.3); `researchLink` and `ninjaLink` go only
-to the Founder and the call's Expert. Associates get the money fields null too,
-and see `research_ready` as `confirmed`.
+to the Founder and the call's Expert. Associates get the money fields null too.
 
 ### 6.9 Calendar and availability
 
@@ -1481,9 +1468,10 @@ the audit trail without the event's title or note.
   `finished` or an invoice status. Tentative `on_scheduling` calls are left out.
 - `byStatus` for Experts counts invoiced calls under `finished`.
 - `tasks.invoicesToSubmit`: calls in `finished` (no invoice submitted yet).
-- `tasks.callsNeedingResearch`: calls still to come that need the Founder's
-  research data: `confirmed` ones waiting for "Research data ready", and
-  `scheduled` or `on_rescheduling` ones without a link yet.
+- `tasks.callsNeedingResearch`: booked calls still to come (`scheduled`,
+  `confirmed` or `on_rescheduling`) without a research data link yet. Adding
+  one is optional; the list only says which calls the Expert has nothing to
+  read for.
 - `tasks.profilesNeedingBank`: Profiles with a booked call and no open bank
   account, with the number of booked calls and the next upcoming one.
 - `tasks.profilesNeedingRate`: Profile × platform pairs with finished calls but
@@ -1978,9 +1966,9 @@ Everyone sees whether the people they may chat with are at their screen.
 |---|---|---|
 | Sign in | all | In the brand: on a computer, the night sky with the SH mark, the name, the agency's idea (More opportunities → Strong support → More revenue) and the sunrise on one side, the form on soft white on the other; on a phone, a brand band above the form. Email + password, and "Sign in with Google" when the API has a Google client ID, and a way back home. Always bright. The form appears at once, without waiting for the server unless this browser was signed in last time. "Accounts are by invitation" |
 | Landing | public | Keeps its own brand colours whatever the device or app colour scheme. Wears the brand identity: the SH monogram with its sunlit horizon arc on midnight navy (drawn in code), SILVER HORIZON and “The consulting collaboration platform”, silver type, Montserrat for headlines and Inter for text, a sky of twinkling morning stars that fade toward the dawn, the agency's purpose under the headline (more opportunities for Experts, backed by well-prepared Profiles and a dedicated Associate team, bringing more revenue), the same idea in three parts on a glowing planet horizon (More opportunities → Strong support → More revenue), the live totals, soft white sections below, and teal accents (a deeper teal wherever teal carries small text). Motion, on the key messages only: the name assembles letter by letter and the headline word by word, section headlines and the steps rise in as they reach the screen, the live totals count up, the loop from the last step back to the first draws itself and the credibility rings grow outward; the morning stars twinkle once the first screen has appeared, the monogram turns toward the mouse, and the app illustrations tilt into place (all in CSS, no 3D files). Buttons answer hover and press. Everything stops for a device that asks for reduced motion, or with **Pause animations** in the footer (remembered in this browser). The site's address for anyone not signed in (signed-in people get the Dashboard there): an advertisement for first-time visitors: what Silver Horizon is, how Associates and Experts work on it at a high level (with drawn illustrations and stock-style images, never real data), live rounded totals (§6.18: calls delivered, hours of expertise, total income on invoice, each shown once it says something; the section fills in when the server answers and is left out if it cannot), one engagement in five steps (project application, client selection, scheduling, consultation, settlement), how each success builds credibility and brings more opportunities, and Sign in. It appears at once, without waiting for the server: a marker in the browser (`god.signedIn`) says whether to wait for a session, and the session cookie has the last word. Other addresses still go to Sign in and back |
-| Dashboard | all | Managers, Associates and Experts: **Today**: Ongoing, Coming up and Finished calls, one line each (time, profile, platform, Expert). Experts also get **Delivered calls**: a trading-style chart (TradingView Lightweight Charts) with the total hours delivered as a line and the minutes of each day, week or month as bars beneath, Day / Week / Month bars and 1W / 1M / 3M / 1Y / All ranges, zoomed with the wheel or a pinch, moved by dragging, and a legend for the bar under the cursor; its code is downloaded by Experts only. Founder, in their place: **Today and tomorrow** on a two-day calendar (the Calendar's grid and data, their own events included; calls open and own events edit on click), then the **Finance** table of the Calls page (the same component and query as that tab), then Database and Backups. Founder: **Pending tasks**, one narrow column beside the calendar, no taller than it, the rest scrolling (finished calls to invoice, calls to prepare research data for (confirmed ones waiting for “Research data ready”, and booked ones without a link), Profiles that need a bank, with an Add bank shortcut, and Profiles that need a rate), the **database size**, and **Backups** (the last nightly dump with its size and row count, Run now, and Download per kept dump). Manager: team counts per stage. Managers and Associates: **Project applications** under Today (§6.19): their team's approved Profiles in rows, the platforms in columns (names on their side, narrowed by priority), for one day chosen above and below the table (the day before and after, a calendar, back to today; days to come cannot be chosen). Each cell: a green number for projects applied that day (0 included), an empty dashed box where nobody updated it (N/A), a green ring where the Profile is not registered, a red disc where it is banned. Registered cells are typed into directly and save on Enter (which moves down a row), Tab or leaving the cell; emptying one clears it. Totals per Profile and per platform, and how many registered cells are updated of all of them |
+| Dashboard | all | Managers, Associates and Experts: **Today**: Ongoing, Coming up and Finished calls, one line each (time, profile, platform, Expert). Experts also get **Delivered calls**: a trading-style chart (TradingView Lightweight Charts) with the total hours delivered as a line and the minutes of each day, week or month as bars beneath, Day / Week / Month bars and 1W / 1M / 3M / 1Y / All ranges, zoomed with the wheel or a pinch, moved by dragging, and a legend for the bar under the cursor; its code is downloaded by Experts only. Founder, in their place: **Today and tomorrow** on a two-day calendar (the Calendar's grid and data, their own events included; calls open and own events edit on click), then the **Finance** table of the Calls page (the same component and query as that tab), then Database and Backups. Founder: **Pending tasks**, one narrow column beside the calendar, no taller than it, the rest scrolling (finished calls to invoice, calls to prepare research data for (booked ones coming up without a link), Profiles that need a bank, with an Add bank shortcut, and Profiles that need a rate), the **database size**, and **Backups** (the last nightly dump with its size and row count, Run now, and Download per kept dump). Manager: team counts per stage. Managers and Associates: **Project applications** under Today (§6.19): their team's approved Profiles in rows, the platforms in columns (names on their side, narrowed by priority), for one day chosen above and below the table (the day before and after, a calendar, back to today; days to come cannot be chosen). Each cell: a green number for projects applied that day (0 included), an empty dashed box where nobody updated it (N/A), a green ring where the Profile is not registered, a red disc where it is banned. Registered cells are typed into directly and save on Enter (which moves down a row), Tab or leaving the cell; emptying one clears it. Totals per Profile and per platform, and how many registered cells are updated of all of them |
 | Calls | all | Three tabs. **In progress**: the calls still on their way (being scheduled or running; cancelled ones on request), a table with filters (status, associate, expert, date range, search) and live updates, filters in the URL; **When** reads in plain words ("in 13 hours" over "Tomorrow 11 AM · 45 min"); a **Research data** column for the Founder and the Expert (Open, or "Not added yet" on a booked call); and a Cancel button on every call the viewer may cancel. **Finance**: what is still to pay on the calls that took place (§6.5a); a call leaves the tab once everyone on it has been paid. The Founder and Managers see one row per call: **Profile, Platform, Time** (MM/DD hh:mm AM), **Status**, **Rate** (the call's special rate when it has one, else the Profile's rate on the platform), **Duration** (the real one), **Invoice amount** (rate × duration), **Real income**, **Bank** (the Founder only; Managers have no Bank column), **Expert** and **Manager** — names only, no avatars; the Founder also sees what each of the two is paid, with a paid mark ("exp." until the bank has paid), a Manager their own share and their Associate's part still to pass on. An Associate sees Profile, Platform, Time, Status, Duration, their Manager's share and their part; an Expert the same first five with their rate and pay. Every column has a filter that ticks any number of its values (the time by day), each listing the values the other filters leave. The filters, the page and the rows per page are kept in the address (e.g. `/calls?tab=finance&status=Finished&expert=ember&page=2&rows=100`, or `/?status=Finished` on the Founder's dashboard), so a filtered view can be bookmarked, shared and reloaded; switching tabs clears them. Filtering stays in the browser over the whole list (up to 1,000 calls still to pay; past that a warning says only the first 1,000 are shown). Above the table, totals for the rows shown: for the Founder and Managers **Total income on invoice** (the invoice amount of every finished call shown, whatever its invoice stage) and **Real income**; for the Founder **To pay Experts** and **To pay Managers**; for a Manager their share to receive; for an Associate their part to come; for an Expert their pay to come. A warning lists the calls without a rate — which Profile on which platform, or which Expert — each opening its call. The Founder and Managers select rows and press **Paid to expert / manager / associate**; the menu undoes a payment that did not happen. **Payment records**: statistics by **week, month or year** (the last 12 weeks, 12 months or 5 years): for the Founder the income received, what was paid to Experts and to Managers and the balance, as tiles, a chart of money in and out per period, a table per period that opens on who was paid, and who was paid over the whole stretch; for everyone else what they were paid. Every call's status, in the tables and on the cards, says since when ("since 10/12"; the full date and time on hover). The **Finance** table fits a whole row on the screen (it wraps rather than scrolling sideways, on screens from about 1280 wide), keeps its headings and totals frozen while its rows scroll beneath them, numbers its rows (#, across pages), has its page controls above and below, and its top row totals each money and duration column over every row the filters leave, on all pages; where someone is already paid on a call, a line under the total says what is left to pay, and shares still expected are marked. On phones the totals are a card above the others. The Founder's table also has an **ETA** column (when the money should arrive: click to pick a date or clear it; its filter takes a date and keeps the calls due up to and including it, leaving out those with no ETA) and a **Note** column: the call's note, typed right in the row (Enter or leaving the field saves, Shift+Enter a new line, Esc cancels), filtered by Has a note / No note |
-| Call detail | participants | Header with "View profile details", the platform, when it is in plain words, and — once finished, for the Founder and Managers — its income as a pill with both figures (Expected and Real). The Details card has **Income** ("Expected $1,000/h × 33 min = $550", "Real $540" or "waiting for bank") and **Meeting details** (link, passcode…; whoever runs the call, their Manager or the Founder edits it in place; everyone on the call reads it, links clickable). A **Delete call** button for the Founder, the status bar (Experts: without Invoicing; Associates and Managers: without the research step), transition buttons from `allowedTransitions` — the Founder's **Research data ready** asks for the research data link — and a quiet **Cancel call** button while the call has not started; a warning before **Invoice submitted** when the Profile has no open bank account; assignment controls; status history; a Call card (Ninja link, Founder and Expert only); a **Research data** card (the Founder adds the link, the Expert opens it; first on the page while the call is being prepared); a **Payouts** card (each visible payee's amount, expected until the bank pays, and whether it is paid, with Mark paid for whoever pays; the Founder corrects the Expert's rate for the call there); and a **Rate** card for the Founder and Managers. Starting asks for the Ninja link; finishing asks only for the real duration; an Expert requesting rescheduling is reminded to update their calendar and must give a reason |
+| Call detail | participants | Header with "View profile details", the platform, when it is in plain words, and — once finished, for the Founder and Managers — its income as a pill with both figures (Expected and Real). The Details card has **Income** ("Expected $1,000/h × 33 min = $550", "Real $540" or "waiting for bank") and **Meeting details** (link, passcode…; whoever runs the call, their Manager or the Founder edits it in place; everyone on the call reads it, links clickable). A **Delete call** button for the Founder, the status bar (Experts: without Invoicing), transition buttons from `allowedTransitions` and a quiet **Cancel call** button while the call has not started; a warning before **Invoice submitted** when the Profile has no open bank account; assignment controls; status history; a Call card (Ninja link, Founder and Expert only); a **Research data** card (the Founder adds the link, the Expert opens it; first on the page while the call is being prepared); a **Payouts** card (each visible payee's amount, expected until the bank pays, and whether it is paid, with Mark paid for whoever pays; the Founder corrects the Expert's rate for the call there); and a **Rate** card for the Founder and Managers. Starting asks for the Ninja link; finishing asks only for the real duration; an Expert requesting rescheduling is reminded to update their calendar and must give a reason |
 | New Call | Founder, Manager, Associate | Required fields are marked with *. In this order: Profile (approved and active only, no inline create; searched by name, expertise or experience); Project (the call's type first, for the Founder only: **Client consultation** or **Network associate call** (§4.6), then platform, platform associate, project details, meeting details, notes; Associate for Founder and Manager); When (date, time, duration); Expert last, with the Expert's local time and whether they're free. A Manager runs the call themselves by default, or picks any Associate. Past times are refused. Saving asks for confirmation when the time is today, clashes with another call, or falls in time off. Accepts `?expertId=&start=&duration=` from the calendar |
 | Calendar | all | Day, week and month views of an Expert's time off and calls (§6.9). Every call block carries a status badge (SCHEDULING, SCHEDULED, CONFIRMED, RESCHEDULING, ONGOING, DONE, INVOICED, APPROVED, PAID) next to its colour; others' calls still being scheduled show as "Being scheduled"; past slots cannot start a call. Experts drag to add time off; others drag to start a call. The Founder also keeps **their own events** (§6.9b) on their one-column calendar — all their calls, or one Expert's — in their own colour: **Add event**, or drag across a time and pick **Add my event** (or **Schedule a call**); clicking one edits it, repeating ones with this / following / all. They are not shown when several Experts are side by side. Extra clocks for team time, the Expert's zone and a client zone. Availability (working hours) is hidden in the web app for now; the API still supports it. For everyone but Experts, three filters above the grid, each ticking any number of values, kept in the address (`?expert=`, `?profile=`, `?manager=`, ids separated by commas): **Experts** — none ticked shows every call the viewer can see in one column; one Expert shows their calendar (time off, busy time, drag to start a call with them); several, or **All experts** (`?expert=all`), split each day into one column per Expert, each in a fixed color: an empty column is a free Expert, and dragging across a time lists who is free, with a Schedule button for each. **Profiles** and, for the Founder and Managers, **Managers** narrow the calls shown — an Associate's call is their Manager's — and list the values with calls in view first, with how many; others' busy time and time off stay, since they are about the Expert. Cancelled calls stay where they were booked as an empty box with a dotted outline (never filled, so they never look like a call being scheduled), struck through and badged CANCELLED, under the calls still on; they never count as busy, in "who is free", in the New Call clash check or in the side-by-side month dots |
 | Profiles | all | Two tabs. **Profiles**: one table: profile, **Expertise field**, status, **Team** (the Manager whose team handles it; Founders only, since everyone else sees only their own team's), **Pending** (what is still missing, one item per line: review, email, phone, bank, onboard date, platform registration), **Platforms** — the priority-one platform by name with a green dot where the Profile is registered and a red one where it is not (a red ring when banned), and "+N"; clicking unfolds every platform's status underneath the row — and open / edit buttons (anyone but an Expert may edit). No rates in the table. Filters All / Pending / Approved / Rejected, and for the Founder Needs bank / Deactivated; search. Anyone but Experts adds a profile (the Founder's are approved at once) | **Platform status** (not for Experts): **every** Profile, with no status filter and no review banner — those belong to the Profiles tab. One row per Profile and one narrow column per platform, the platform's name on its side and a green or red dot in each cell (the words are in the tooltip and in the menu). Because the company works with dozens of networks, the columns are **one priority at a time**: a row of buttons, one per platform priority in use with how many platforms it holds, plus All. A **Manager** column (whose team handles the Profile) and a Manager filter beside the priority buttons. The Founder, every Manager and every Associate change a status in the cell. The **Platform status** tab also shows each Profile's **Onboarded** date, **Total income** (Founder and Managers) and how many platforms it is **Registered** on, and sorts by any of them or by name — by its headings or the **Sort by** menu, kept in the address (`?sort=income-desc`). In the **Platform status** table each cell reads **applied projects / delivered calls**: green where the Profile is registered, red where it is banned, empty where it is not registered (click it to change the status) |
@@ -2175,8 +2163,8 @@ run, to be corrected on the Platforms page.
   clearing; deleting users, Profiles and Calls; closed bank accounts; who is
   paid what (rates fixed at finish, shares at payment, who sees which line,
   marking paid, the Finance tab's scope and totals); Profiles looked after by
-  an Associate; handing tasks on; the research step hidden from Associates and
-  Managers (status, history, filters, notifications); meeting details; the
+  an Associate; handing tasks on; a confirmed call started by its Expert with or
+  without research data, and the Founder's list of calls without it; meeting details; the
   payment records by week, month and year (who sees what, payments counted in
   the period they were made); Associates' shares as a portion of the Manager's,
   set by their own Manager; who may set platform statuses; teams closed to each
@@ -2320,7 +2308,7 @@ Container alternative:
 | Real income | What actually reached the bank for a call, entered by the Founder when paying it |
 | Manager share | The Manager's percent of a call's real income (15 by default, per Profile), including the Associate's part |
 | Payout | One person's pay for a call: the Expert's (rate × real duration) or a share of the real income |
-| Research data | The research the Expert reads to prepare for a call; a link the Founder adds (`researchLink`) before marking the step "Research data ready" |
+| Research data | The research the Expert reads to prepare for a call; an optional link the Founder adds (`researchLink`). It gates no step |
 | Meeting details | How to join the platform's meeting (link, passcode…), on the call for everyone on it |
 | Confirmed | The Expert has confirmed they are available for the scheduled time |
 | Ninja link | The VDO.Ninja meeting link the Expert adds when a call starts |
@@ -2439,3 +2427,4 @@ Container alternative:
 | 2026-11-07 | **Statistics** over time: the three figures (calls delivered, hours, money) choose what the charts show; a chart of that figure day by day (30 days), week by week or month by month (12), with the average, the best and lowest period, the trend and the chosen period against the average. The chart by Profile follows the same figure, hours included; `GET /stats/trend` |
 | 2026-11-09 | **Statistics** count from September 21, 2026: earlier calls are left out, the charts start there and the arrows stop there. The value on top of a column, and the average line, carry their unit (calls, h, $) |
 | 2026-11-09 | **Project applications** on the Manager's and Associates' dashboards: each day the team enters how many projects every Profile applied for on every platform it is registered on; a day nobody filled in shows as not updated (N/A), not zero; rings for not registered, red discs for banned; a day chosen above and below the table. The Profiles page's applied projects are now the sum of these entries. `GET /applications`, `PUT /profiles/:id/platforms/:platformId/applications/:date`; table `project_applications` |
+| 2026-12-07 | The **Research data ready** step is gone: once the Expert confirms, they start or finish the call themselves (the Founder doing it is an override), and every role sees the same scheduling steps. The research data link stays, optional and the Founder's to add; the Founder's pending tasks list booked calls without one. Calls in the step became Confirmed, and their history and notifications no longer mention it (migration `20261207000000_remove_research_ready`) |

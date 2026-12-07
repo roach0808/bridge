@@ -379,12 +379,11 @@ export async function updateCall(actor: Actor, id: string | null, input: UpdateC
   if (input.scheduledAt !== undefined && new Date(input.scheduledAt).getTime() !== current.scheduledAt.getTime()) {
     assertNotInThePast(input.scheduledAt);
   }
-  // The Expert confirmed a specific time: moving it needs their confirmation again
-  // (and the Founder then marks the research data ready again).
+  // The Expert confirmed a specific time: moving it needs their confirmation again.
   const timeChanged =
     (input.scheduledAt !== undefined && new Date(input.scheduledAt).getTime() !== current.scheduledAt.getTime()) ||
     (input.durationMinutes !== undefined && input.durationMinutes !== current.durationMinutes);
-  const unconfirm = (current.status === 'confirmed' || current.status === 'research_ready') && timeChanged;
+  const unconfirm = current.status === 'confirmed' && timeChanged;
 
   const { call, delivers } = await prisma.$transaction(async (tx) => {
     await lockCall(tx, current.id);
@@ -494,13 +493,6 @@ export async function transitionCall(actor: Actor, id: string | null, input: Tra
         issues: [{ path: 'meetingDetails', message: 'Add the meeting link, and the passcode if there is one' }],
       });
     }
-    // The research data is ready only once the Expert has something to read.
-    const researchLink = input.researchLink ?? current.researchLink;
-    if (to === 'research_ready' && !researchLink) {
-      throw badRequest('Add the research data link first', {
-        issues: [{ path: 'researchLink', message: 'Paste the link to the research data for this call' }],
-      });
-    }
     // Money has to be known before a finished call can be invoiced (§ rates).
     if (to === 'invoice_submit' && current.rateOverride === null) {
       const platformRate = await tx.profilePlatformStatus.findUnique({
@@ -532,7 +524,6 @@ export async function transitionCall(actor: Actor, id: string | null, input: Tra
 
     // The schema already requires these for `ongoing` / `finished`.
     const data: Prisma.CallUpdateInput = { status: to };
-    if (to === 'research_ready') data.researchLink = researchLink;
     if (to === 'scheduled') data.meetingDetails = meetingDetails;
     if (to === 'ongoing') data.ninjaLink = input.ninjaLink;
     if (to === 'invoice_submit' && input.bankId) data.bank = { connect: { id: input.bankId } };
@@ -577,7 +568,7 @@ export async function transitionCall(actor: Actor, id: string | null, input: Tra
       .update({ where: { id }, data, include: callInclude })
       .catch(rethrowOverlap);
     // Each person hears about the step as they see it: Experts are not told about invoicing,
-    // Associates and Managers not about the research step, and a step nobody sees tells them nothing.
+    // and a step nobody sees tells them nothing.
     const people = await tx.user.findMany({
       where: { id: { in: (await participantIds(tx, updated)).filter((uid) => uid !== actor.id) } },
       select: { id: true, role: true },

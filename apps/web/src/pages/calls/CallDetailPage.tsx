@@ -104,8 +104,6 @@ function TransitionBar({ call }: { call: CallDTO }) {
   // Starting needs the Ninja link; finishing needs how long the call really took;
   // paying needs what actually reached the bank.
   const [ninjaLink, setNinjaLink] = useState('');
-  // Marking the research data ready needs its link.
-  const [researchLink, setResearchLink] = useState('');
   // Scheduling needs a way into the meeting; nobody can join a call without one.
   const [meetingDetails, setMeetingDetails] = useState('');
   const [actualMinutes, setActualMinutes] = useState('');
@@ -119,7 +117,6 @@ function TransitionBar({ call }: { call: CallDTO }) {
     setTarget(to);
     setComment('');
     setNinjaLink(call.ninjaLink ?? '');
-    setResearchLink(call.researchLink ?? '');
     setMeetingDetails(call.meetingDetails ?? '');
     setActualMinutes(String(call.durationMinutes));
     // Start from the expected price; the bank usually pays a little less.
@@ -150,7 +147,6 @@ function TransitionBar({ call }: { call: CallDTO }) {
   const minutes = Number(actualMinutes);
   const minutesValid = Number.isInteger(minutes) && minutes >= 1 && minutes <= MAX_ACTUAL_DURATION_MINUTES;
   const linkValid = /^https?:\/\/\S+$/i.test(ninjaLink.trim());
-  const researchValid = /^https?:\/\/\S+$/i.test(researchLink.trim());
   const incomeValue = Number(income);
   const incomeValid = income.trim() !== '' && Number.isFinite(incomeValue) && incomeValue >= 0 && Math.round(incomeValue * 100) === incomeValue * 100;
   // An Expert asking to reschedule must say why, so the Associate knows what to arrange.
@@ -161,8 +157,6 @@ function TransitionBar({ call }: { call: CallDTO }) {
       ? linkValid
       : target === 'scheduled'
         ? meetingDetails.trim() !== ''
-      : target === 'research_ready'
-        ? researchValid
       : target === 'finished'
         ? minutesValid
         : target === 'process_to_bank'
@@ -179,7 +173,6 @@ function TransitionBar({ call }: { call: CallDTO }) {
       to: target,
       comment: comment.trim() || undefined,
       ...(target === 'ongoing' ? { ninjaLink: ninjaLink.trim() } : {}),
-      ...(target === 'research_ready' ? { researchLink: researchLink.trim() } : {}),
       ...(target === 'scheduled' ? { meetingDetails: meetingDetails.trim() } : {}),
       ...(target === 'finished' ? { actualDurationMinutes: minutes } : {}),
       ...(target === 'process_to_bank' ? { realIncome: incomeValue } : {}),
@@ -226,9 +219,7 @@ function TransitionBar({ call }: { call: CallDTO }) {
                       : 'Needs rescheduling'
                     : to === 'confirmed'
                       ? 'Confirm time'
-                      : to === 'research_ready'
-                        ? 'Research data ready'
-                        : `Mark ${STATUS_LABELS[to].toLowerCase()}`}
+                      : `Mark ${STATUS_LABELS[to].toLowerCase()}`}
                   {override && (
                     <Box component="span" sx={{ ml: 0.75, fontSize: 11, fontWeight: 500, opacity: 0.7 }}>
                       override
@@ -262,8 +253,6 @@ function TransitionBar({ call }: { call: CallDTO }) {
             <DialogTitle>
               {target === 'confirmed'
                 ? 'Confirm this call?'
-                : target === 'research_ready'
-                  ? 'Is the research data ready?'
                 : expertReschedule
                   ? 'Request rescheduling?'
                   : cancelling
@@ -281,11 +270,6 @@ function TransitionBar({ call }: { call: CallDTO }) {
                   You confirm that {me.role === 'expert' ? 'you are' : 'the Expert is'} available on{' '}
                   <strong>{formatDateTime(call.scheduledAt, call.expert?.timeZone ?? me.timeZone)}</strong> for{' '}
                   {call.durationMinutes} minutes and can take the call.
-                </Alert>
-              )}
-              {target === 'research_ready' && (
-                <Alert severity="info" icon={<ManageSearchRounded />} sx={{ mb: 2 }}>
-                  The Expert is told and can start the call once it is ready. Associates and Managers do not see this step.
                 </Alert>
               )}
               {(target === 'ongoing' || target === 'finished') && me.role === 'expert' && call.researchLink && (
@@ -357,22 +341,6 @@ function TransitionBar({ call }: { call: CallDTO }) {
                     autoFocus
                   />
                 )}
-                {target === 'research_ready' && (
-                  <TextField
-                    label="Research data link"
-                    required
-                    type="url"
-                    placeholder="https://chatgpt.com/share/…"
-                    value={researchLink}
-                    onChange={(e) => setResearchLink(e.target.value)}
-                    error={Boolean(errors.researchLink) || (researchLink !== '' && !researchValid)}
-                    helperText={
-                      errors.researchLink ??
-                      (researchLink !== '' && !researchValid ? 'Enter a full link starting with https://' : 'Only the Expert and the Founder can see it')
-                    }
-                    autoFocus
-                  />
-                )}
                 {target === 'ongoing' && (
                   <TextField
                     label="Ninja link"
@@ -430,7 +398,7 @@ function TransitionBar({ call }: { call: CallDTO }) {
                     minRows={2}
                     value={comment}
                     onChange={(e) => setComment(e.target.value)}
-                    autoFocus={target !== 'ongoing' && target !== 'research_ready'}
+                    autoFocus={target !== 'ongoing'}
                   />
                 )}
               </Stack>
@@ -1398,7 +1366,7 @@ export default function CallDetailPage() {
   const expertZone = call.expert?.timeZone ?? null;
   const perms = call.permissions;
   const income = callIncome(call, me.role);
-  const preparing = ['on_scheduling', 'scheduled', 'confirmed', 'research_ready', 'on_rescheduling', 'ongoing'].includes(call.status);
+  const preparing = ['on_scheduling', 'scheduled', 'confirmed', 'on_rescheduling', 'ongoing'].includes(call.status);
 
   return (
     <>

@@ -23,7 +23,6 @@ enum CallStatus {
   on_scheduling
   scheduled
   confirmed
-  research_ready
   on_rescheduling
   ongoing
   finished
@@ -303,7 +302,7 @@ model Call {
   realIncome            Decimal?   @map("real_income") @db.Decimal(12, 2)
   /// Meeting link the Expert adds when the call starts.
   ninjaLink             String?    @map("ninja_link")
-  /// Research data link set by the Founder; only the Founder and the Expert may read it.
+  /// Research data link set by the Founder (optional, it gates nothing); only the Founder and the Expert may read it.
   researchLink          String?    @map("gpt_link")
   /// A special rate for this call only (USD per hour), overriding the Profile's platform rate.
   rateOverride          Decimal?   @map("rate_override") @db.Decimal(12, 2)

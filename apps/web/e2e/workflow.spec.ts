@@ -78,14 +78,12 @@ test('Associate schedules → Expert finishes → Founder invoices, observed liv
   await transition(expert, 'Confirm time');
   await expect(observed).toHaveAttribute('data-status', 'confirmed', { timeout: 5_000 });
 
-  // The Founder prepares the research data; the Manager never sees that step.
+  // The Founder keeps the call open, to invoice it later.
   const founder = await signIn(browser, 'founder@god.local');
   await founder.goto(url);
-  await transition(founder, 'Research data ready', async (dialog) => {
-    await dialog.getByLabel('Research data link').fill('https://chatgpt.com/share/e2e-brief');
-  });
-  await expect(expert.getByTestId('call-status')).toHaveAttribute('data-status', 'research_ready', { timeout: 5_000 });
-  await expect(observed).toHaveAttribute('data-status', 'confirmed');
+
+  // Once confirmed, the call is the Expert's to start or finish: nothing comes in between.
+  await expect(expert.getByRole('button', { name: 'Mark ongoing' })).toBeVisible();
 
   // Finishing asks only for the real duration (prefilled with the booking).
   await expert.getByRole('button', { name: 'Mark finished' }).click();

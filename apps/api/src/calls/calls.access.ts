@@ -59,8 +59,7 @@ export function visibleCallsWhere(actor: Viewer): Prisma.CallWhereInput {
 }
 
 /**
- * Status-history rows a user may see: Experts don't see the invoicing steps, and
- * Associates and Managers don't see the research step (§2.3).
+ * Status-history rows a user may see: Experts don't see the invoicing steps (§2.3).
  */
 export function visibleHistoryWhere(actor: Pick<Actor, 'role'>): Prisma.CallStatusHistoryWhereInput {
   const hidden = hiddenStatusesFor(actor.role);

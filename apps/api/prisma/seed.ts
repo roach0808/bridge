@@ -20,8 +20,7 @@ function pathTo(target: CallStatus): CallStatus[] {
     const path = queue.shift()!;
     const last = path[path.length - 1]!;
     if (last === target) return path;
-    // Seeded calls go the normal way, through the research step (never the Founder's shortcut).
-    for (const t of TRANSITIONS.filter((t) => t.from === last && !(t.from === 'confirmed' && (t.to === 'ongoing' || t.to === 'finished')))) {
+    for (const t of TRANSITIONS.filter((t) => t.from === last)) {
       if (!path.includes(t.to)) queue.push([...path, t.to]);
     }
   }
@@ -269,7 +268,7 @@ async function main() {
     { status: 'on_scheduling', associate: sprout, expert: ember, when: at(3, 20), duration: 30, platform: 2, profile: 2, details: 'HBM capacity outlook for 2027 and packaging bottlenecks.', contact: 'Min-seo (Hanbit)', notes: 'Client prefers Korean-speaking expert.' },
     { status: 'scheduled', associate: pixel, expert: quill, when: at(1, 11), duration: 45, platform: 0, profile: 1, details: 'Real-time payments adoption among mid-size US banks.', contact: 'Rachel (Northwind)', researchLink: 'https://chatgpt.com/share/seed-payments-brief', meeting: 'Zoom https://zoom.example.com/j/81234567 · passcode 4411', messages: [[pixel, 'Client confirmed. Dial-in link is in the platform portal.'], [quill, 'Thanks — I will join 5 minutes early.']] },
     { status: 'confirmed', associate: mango, expert: flint, when: at(1, 9), duration: 60, platform: 1, profile: 5, details: 'EU EV battery pack supplier landscape, focus on Poland and Hungary.', contact: 'Oliver (Meridian)', meeting: 'Teams link in the Meridian portal · dial-in +44 20 7946 0000, PIN 5521' },
-    { status: 'research_ready', associate: sprout, expert: flint, when: at(2, 15), duration: 45, platform: 0, profile: 3, details: 'Private label sourcing costs after the LATAM freight squeeze.', contact: 'Rachel (Northwind)', researchLink: 'https://chatgpt.com/share/seed-latam-freight', meeting: 'Zoom https://zoom.example.com/j/99887766 · passcode 7302' },
+    { status: 'confirmed', associate: sprout, expert: flint, when: at(2, 15), duration: 45, platform: 0, profile: 3, details: 'Private label sourcing costs after the LATAM freight squeeze.', contact: 'Rachel (Northwind)', researchLink: 'https://chatgpt.com/share/seed-latam-freight', meeting: 'Zoom https://zoom.example.com/j/99887766 · passcode 7302' },
     { status: 'scheduled', associate: comet, expert: ember, when: at(0, 21), duration: 30, platform: 4, profile: 6, details: 'Seller advertising tools in Japanese marketplaces.', contact: 'Wei Ling (Harbor)' },
     { status: 'on_rescheduling', associate: sprout, expert: quill, when: at(4, 14), duration: 30, platform: 3, profile: 7, details: 'Hospital revenue cycle outsourcing trends.', contact: 'Jonas (Kestrel)', messages: [[sprout, 'Client asked to move this by a couple of days — working on a new slot.']] },
     { status: 'ongoing', associate: mango, expert: quill, when: at(0, DateTime.now().setZone(TEAM_TIME_ZONE).hour), duration: 60, platform: 1, profile: 9, details: 'Multi-cloud cost optimisation at large retailers.', contact: 'Oliver (Meridian)' },
@@ -302,7 +301,7 @@ async function main() {
         rateOverride: c.rateOverride,
         // An invoice names the bank it is paid into.
         bankId: ['invoice_submit', 'invoice_approve', 'process_to_bank'].includes(c.status) ? (bankFor.get(c.profile) ?? null) : null,
-        ninjaLink: ['on_scheduling', 'scheduled', 'confirmed', 'research_ready', 'on_rescheduling'].includes(c.status)
+        ninjaLink: ['on_scheduling', 'scheduled', 'confirmed', 'on_rescheduling'].includes(c.status)
           ? null
           : `https://vdo.ninja/?room=god-${Math.random().toString(36).slice(2, 10)}`,
         actualDurationMinutes: c.report?.[0],
