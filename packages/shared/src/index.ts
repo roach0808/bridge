@@ -17,3 +17,4 @@ export * from './notificationText';
 export * from './payouts';
 export * from './tasks';
 export * from './banks';
+export * from './platforms';

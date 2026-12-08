@@ -18,7 +18,6 @@ import {
   ListItem,
   ListItemIcon,
   ListItemText,
-  MenuItem,
   Skeleton,
   Stack,
   TextField,
@@ -45,9 +44,7 @@ import { zoneAbbr, zoneCity } from '@/lib/time';
 import { expertColor } from '@/theme/theme';
 import { AVAILABILITY_LABEL, availabilityFor, useExpertsAround, type ExpertAvailability } from './expertAvailability';
 import { ExpertiseLine } from '@/components/ExpertiseLine';
-
-const flag = (cc: string) =>
-  cc.length === 2 ? String.fromCodePoint(...[...cc.toUpperCase()].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)) : '';
+import { PlatformPicker } from '@/components/PlatformPicker';
 
 function Step({ n, title, subtitle, children }: { n: number; title: string; subtitle?: ReactNode; children: ReactNode }) {
   return (
@@ -399,27 +396,7 @@ export default function NewCallPage() {
                   </Typography>
                 </Box>
               )}
-              <TextField
-                select
-                label="Platform"
-                required
-                value={form.platformId}
-                onChange={(e) => set('platformId', e.target.value)}
-                error={Boolean(errors.platformId)}
-                helperText={errors.platformId}
-              >
-                {(platforms.data ?? []).map((p) => (
-                  <MenuItem key={p.id} value={p.id}>
-                    <Stack direction="row" spacing={1} alignItems="center">
-                      <span>{flag(p.country)}</span>
-                      <span>{p.name}</span>
-                      <Typography component="span" variant="caption" color="text.secondary">
-                        #{p.priority}
-                      </Typography>
-                    </Stack>
-                  </MenuItem>
-                ))}
-              </TextField>
+              <PlatformPicker required value={form.platformId} onChange={(id) => set('platformId', id)} error={errors.platformId} />
               <TextField
                 label="Platform associate"
                 required
