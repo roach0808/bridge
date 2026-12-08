@@ -24,7 +24,6 @@ import {
   DialogTitle,
   IconButton,
   Link,
-  MenuItem,
   Rating,
   Skeleton,
   Stack,
@@ -65,6 +64,7 @@ import { RoleBadge, UserAvatar, UserChip } from '@/components/identity';
 import { STATUS_COLORS, StatusChip } from '@/components/StatusChip';
 import { CallKindChip } from '@/components/CallKindChip';
 import { BankPicker } from '@/components/BankPicker';
+import { PlatformPicker } from '@/components/PlatformPicker';
 import { useToast } from '@/components/ToastProvider';
 import { api, socket } from '@/lib/api';
 import { errorMessage, fieldErrors, isApiError } from '@/lib/errors';
@@ -539,7 +539,6 @@ function EditDetailsDialog({ call, open, onClose }: { call: CallDTO; open: boole
   const { zone } = useAuth();
   const toast = useToast();
   const update = useUpdateCall(call);
-  const { data: platforms } = useQuery({ queryKey: qk.platforms, queryFn: api.platforms.list, enabled: open });
   const [form, setForm] = useState<{
     scheduledAt: DateTime;
     durationMinutes: number;
@@ -624,13 +623,12 @@ function EditDetailsDialog({ call, open, onClose }: { call: CallDTO; open: boole
               ))}
             </ToggleButtonGroup>
           </Box>
-          <TextField select label="Platform" value={form.platformId} onChange={(e) => setForm((f) => ({ ...f, platformId: e.target.value }))}>
-            {(platforms ?? [call.platform]).map((p) => (
-              <MenuItem key={p.id} value={p.id}>
-                {p.name}
-              </MenuItem>
-            ))}
-          </TextField>
+          <PlatformPicker
+            current={call.platform}
+            value={form.platformId}
+            onChange={(id) => setForm((f) => ({ ...f, platformId: id }))}
+            error={errors.platformId}
+          />
           <TextField
             label="Platform associate"
             helperText={errors.platformAssociateName ?? "The platform's own staff contact"}
@@ -654,7 +652,7 @@ function EditDetailsDialog({ call, open, onClose }: { call: CallDTO; open: boole
         <Button color="inherit" onClick={onClose} disabled={update.isPending}>
           Cancel
         </Button>
-        <Button variant="contained" onClick={save} disabled={update.isPending || !form.projectDetails.trim() || !form.platformAssociateName.trim()}>
+        <Button variant="contained" onClick={save} disabled={update.isPending || !form.platformId || !form.projectDetails.trim() || !form.platformAssociateName.trim()}>
           {update.isPending ? <CircularProgress size={18} color="inherit" /> : 'Save changes'}
         </Button>
       </DialogActions>
